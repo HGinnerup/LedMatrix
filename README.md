@@ -5,9 +5,9 @@ A 15×15 RGB LED display you drive over Wi-Fi from your PC: play animated GIFs o
 It is a complete small system built from scratch: an ESP32 running the 225 LEDs, a compact byte protocol over TCP, a C# program that turns images into that protocol, and a laser-cut case.
 The interesting part is getting GIFs to play at their natural frame rate over Wi-Fi to a microcontroller: the PC sends only the pixels that change from one frame to the next, at four bytes each.
 
-![The laser-cut plan of the case: the front panel marked with the 15×15 grid, the box sides and the splitters](docs/laser-cut-case.png)
+![The finished matrix in its white case playing an animated GIF of a dancing figure](docs/matrix-playing-gif.gif)
 
-*The case's laser-cut plan, rendered from [`LaserCutouts/LedMatrix/EditedBox.svg`](LaserCutouts/LedMatrix/EditedBox.svg): the 15×15 grid gives each LED its own square of light.*
+*The matrix playing an animated GIF sent from the PC over Wi-Fi.*
 
 ## What it does
 
@@ -42,6 +42,19 @@ Because a 15×15 matrix only uses positions 0 to 14, the values `0xF0` to `0xFF`
 A whole frame is 225 × 4 + 1 = 901 bytes.
 For a GIF, the server compares each frame with the one before and sends only the pixels that changed, followed by Render, so a frame where little moves costs only a few bytes.
 
+### Keeping the stream in step
+
+Pixels carry no start marker: the display knows where a pixel begins only by counting bytes.
+If a byte is lost or added, every byte after it is read in the wrong place, and colours and positions turn to noise.
+Two things keep the count right:
+
+- The server's `Flush` sends Clear ten times in a row; whatever state the display is in, at least one of them is read as a command and empties its buffer.
+- Over TCP, bytes arrive in order and complete, and the display acknowledges each packet only once it has handled it.
+
+![The matrix showing the same animation, switching between clean frames and frames full of wrong colours](docs/stream-out-of-step.gif)
+
+*From testing the matrix: the same animation, switching between clean frames and garbled ones full of wrong colours, which is why the stream needs to stay in step.*
+
 ### The server (`LedMatrixServer/`)
 
 A .NET Core 3.1 console program.
@@ -60,8 +73,22 @@ TCP uses the [AsyncTCP](https://github.com/me-no-dev/AsyncTCP) library by me-no-
 
 ### The case (`LaserCutouts/`)
 
+![The laser-cut plan of the case: the front panel marked with the 15×15 grid, the box sides and the splitters](docs/laser-cut-case.png)
+
+*The case's laser-cut plan, rendered from [`LaserCutouts/LedMatrix/EditedBox.svg`](LaserCutouts/LedMatrix/EditedBox.svg): the 15×15 grid gives each LED its own square of light.*
+
 SVG and PDF plans for a laser-cut box: a front panel marked with the 15×15 grid, interlocking splitters that divide it into one cell per LED, and the box sides.
 The notes in `LaserCutouts/LedMatrix/To do` size the power supply: 225 LEDs at up to 30 mA each need 5 V and about 7 A.
+
+### The build
+
+The LEDs are WS2812B strips cut into rows of 15, all laid in the same direction, with the splitter grid on top so each LED lights one cell.
+
+| The splitter grid over the LEDs | The LED strips, all pointing the same way |
+| --- | --- |
+| ![The laser-cut splitter grid over 225 LEDs on a desk](docs/build-grid.jpg) | ![Four WS2812B strip segments with their +5V, Din and GND pads](docs/build-strips.jpg) |
+| **The back: wiring between the strip ends** | **A colour gradient across all 225 LEDs** |
+| ![Wires running between the ends of the LED strips, held down with tape](docs/build-wiring.jpg) | ![The lit matrix in the dark showing a gradient from magenta through white to yellow and green](docs/colour-range.jpg) |
 
 ## What you need
 
@@ -100,7 +127,7 @@ It captures the area 1920 pixels to the right of the main screen's corner, which
 - Settings are in the code: the Wi-Fi name and password in the firmware, and the board's address and the GIF's name in `Program.cs`.
 - The server runs on Windows only, since it uses `System.Drawing` and screen capture; it targets .NET Core 3.1, which no longer gets updates.
 - The matrix size is fixed in the code, and the protocol allows at most 15 columns and 16 rows.
-- UDP can lose packets, which leaves stale pixels; TCP is the default and the one to use.
+- UDP can lose packets, which can put the stream out of step; TCP is the default and the one to use.
 - The Bitmap command is unfinished: the server never sends it, and the firmware reads part of the file from the USB serial port instead of the network.
 - When waiting the GIF's frame delay, the server uses the first frame's delay for every frame.
 - There are no automated tests.
